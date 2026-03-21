@@ -145,7 +145,8 @@ def build_html_prompt(
     top3: List[str],
     world_ctx: Dict,
     jobs_ctx: Dict,
-    eliminated_reasons: Dict[str, str] = None
+    eliminated_reasons: Dict[str, str] = None,
+    pref_context: Dict = None
 ) -> str:
     """Build the complete Gemini prompt for dark-themed LeapScholar HTML plan generation."""
 
@@ -172,6 +173,52 @@ def build_html_prompt(
     c1 = top3[1] if len(top3) > 1 else "N/A"
     c2 = top3[2] if len(top3) > 2 else "N/A"
 
+    # Build country preference context block for the prompt
+    pref_context = pref_context or {}
+    forced = pref_context.get("forced", [])
+    ai_picks = pref_context.get("ai_picks", [])
+    ineligible_pref = pref_context.get("ineligible_pref", {})
+    ai_bonus = pref_context.get("ai_bonus")
+    n_preferred = pref_context.get("n_preferred", 0)
+
+    def country_label(c):
+        if c in forced:
+            return f"{c} (Student's Choice)"
+        return f"{c} (AI Recommended)"
+
+    countries_labelled = ", ".join(country_label(c) for c in top3) if top3 else "N/A"
+
+    # Ineligible preferred countries note
+    if ineligible_pref:
+        ineligible_pref_lines = "\n".join(
+            f"- {c}: student preferred this but CANNOT be included — {r}"
+            for c, r in ineligible_pref.items()
+        )
+        ineligible_pref_block = f"""
+---
+## STUDENT'S PREFERRED COUNTRIES — NOT ELIGIBLE
+The student specifically requested these countries but they could not be included:
+{ineligible_pref_lines}
+In Section 1 Q&A or immediately after the hero, add a clear, honest note explaining why each couldn't be included (same amber warning card style). Do NOT soften or hide this — be direct.
+"""
+    else:
+        ineligible_pref_block = ""
+
+    # Bonus AI recommendation block (only when student picked all 3)
+    if ai_bonus:
+        ai_bonus_flag = FLAG_MAP.get(ai_bonus, "🌍")
+        ai_bonus_block = f"""
+---
+## BONUS AI RECOMMENDATION
+The student selected all 3 countries themselves. Based purely on ROI and their profile, our AI also recommends: {ai_bonus_flag} {ai_bonus}.
+After the hero section, insert a compact "We also recommend" callout card with:
+- Country name + flag
+- One data-driven reason (ROI figure or sector strength stat)
+- Style: border:1px solid rgba(91,141,239,0.4); background:rgba(91,141,239,0.07); border-radius:14px; padding:16px 20px
+"""
+    else:
+        ai_bonus_block = ""
+
     # Build ineligibility notice block for the prompt
     if eliminated_reasons:
         ineligibility_lines = "\n".join(
@@ -197,7 +244,7 @@ Today's date: {current_date}
 Student: {student_name}
 Course: {course_label}
 Intake: {intake_label}
-Top 3 countries selected: {c0} (Best Fit — highest ROI), {c1} (Strong Option), {c2} (Worth Considering)
+Top 3 countries selected: {countries_labelled}
 
 ---
 ## STUDENT PROFILE
@@ -206,7 +253,7 @@ Top 3 countries selected: {c0} (Best Fit — highest ROI), {c1} (Strong Option),
 ---
 ## COUNTRY DATA (Top 3)
 {country_data_block}
-{ineligibility_block}
+{ineligible_pref_block}{ai_bonus_block}{ineligibility_block}
 ---
 ## WORLD CONTEXT
 Use your up-to-date knowledge for {c0}, {c1}, {c2} as of {current_date}: visa risk, job market, PR pathway, cost of living trend, scholarships, policy changes.
@@ -669,14 +716,14 @@ async def generate_plan(profile: StudentProfile) -> Tuple[List[str], str]:
     Returns (top3_countries, html_string)
     """
     # Step 1: Score and select top 3 countries
-    top3, scores, eliminated_reasons = get_top3(profile)
+    top3, scores, eliminated_reasons, pref_context = get_top3(profile)
 
     # Steps 2 & 3: World context and jobs context embedded in main prompt
     world_ctx = {}
     jobs_ctx = {}
 
     # Step 4: Build prompt and generate HTML
-    prompt = build_html_prompt(profile, top3, world_ctx, jobs_ctx, eliminated_reasons)
+    prompt = build_html_prompt(profile, top3, world_ctx, jobs_ctx, eliminated_reasons, pref_context)
 
     html = generate_text(prompt, use_search=False, temperature=0.4, max_tokens=65536)
 

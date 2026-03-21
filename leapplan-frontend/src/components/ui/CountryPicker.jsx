@@ -11,8 +11,20 @@ const COUNTRIES = [
   { name: 'Singapore', flag: '🇸🇬' },
 ]
 
+const MAX_SELECTIONS = 3
+
+// How many AI slots will be filled based on how many the student picks
+function getAiSlots(n) {
+  if (n === 0) return 3
+  if (n === 1) return 2
+  if (n === 2) return 1
+  return 0 // 3 selected → 0 AI slots (+ 1 bonus callout in plan)
+}
+
 export default function CountryPicker({ value = [], onChange, label }) {
   const isNoPreference = value.length === 0 || value.includes('No Preference')
+  const selected = isNoPreference ? [] : value.filter(v => v !== 'No Preference')
+  const atLimit = selected.length >= MAX_SELECTIONS
 
   const handleNoPreference = () => {
     if (!isNoPreference) {
@@ -22,18 +34,23 @@ export default function CountryPicker({ value = [], onChange, label }) {
 
   const handleCountryToggle = (countryName) => {
     if (isNoPreference) {
-      // Switching away from No Preference
       onChange({ target: { name: 'country_pref', value: [countryName] } })
       return
     }
 
-    const current = Array.isArray(value) ? value.filter(v => v !== 'No Preference') : []
-    const next = current.includes(countryName)
-      ? current.filter((v) => v !== countryName)
-      : [...current, countryName]
-
-    onChange({ target: { name: 'country_pref', value: next } })
+    const current = selected
+    if (current.includes(countryName)) {
+      // Deselect
+      onChange({ target: { name: 'country_pref', value: current.filter(v => v !== countryName) } })
+    } else {
+      // Select — only if under the limit
+      if (current.length < MAX_SELECTIONS) {
+        onChange({ target: { name: 'country_pref', value: [...current, countryName] } })
+      }
+    }
   }
+
+  const aiSlots = getAiSlots(selected.length)
 
   return (
     <div style={{ marginBottom: 20 }}>
@@ -76,13 +93,7 @@ export default function CountryPicker({ value = [], onChange, label }) {
         >
           {isNoPreference && (
             <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-              <path
-                d="M2 6L5 9L10 3"
-                stroke="#5452E4"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
+              <path d="M2 6L5 9L10 3" stroke="#5452E4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           )}
           🌍 No Preference (show all)
@@ -101,16 +112,15 @@ export default function CountryPicker({ value = [], onChange, label }) {
         }}
       >
         {COUNTRIES.map((country) => {
-          const isSelected =
-            !isNoPreference &&
-            Array.isArray(value) &&
-            value.includes(country.name)
+          const isSelected = selected.includes(country.name)
+          const isDisabled = !isSelected && atLimit
 
           return (
             <button
               key={country.name}
               type="button"
               onClick={() => handleCountryToggle(country.name)}
+              disabled={isDisabled}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -120,22 +130,23 @@ export default function CountryPicker({ value = [], onChange, label }) {
                 fontSize: 13,
                 fontFamily: 'Inter, sans-serif',
                 fontWeight: isSelected ? 600 : 500,
-                cursor: 'pointer',
+                cursor: isDisabled ? 'not-allowed' : 'pointer',
                 border: `1.5px solid ${isSelected ? '#5452E4' : '#E5E7EB'}`,
-                backgroundColor: isSelected ? '#EDEDFF' : 'white',
-                color: isSelected ? '#5452E4' : '#4B5563',
+                backgroundColor: isSelected ? '#EDEDFF' : isDisabled ? '#F9FAFB' : 'white',
+                color: isSelected ? '#5452E4' : isDisabled ? '#C4C4C4' : '#4B5563',
                 transition: 'all 0.18s ease',
                 outline: 'none',
                 position: 'relative',
+                opacity: isDisabled ? 0.5 : 1,
               }}
               onMouseEnter={e => {
-                if (!isSelected && !isNoPreference) {
+                if (!isSelected && !isNoPreference && !isDisabled) {
                   e.currentTarget.style.borderColor = '#C2C1FF'
                   e.currentTarget.style.backgroundColor = '#FAFAFE'
                 }
               }}
               onMouseLeave={e => {
-                if (!isSelected) {
+                if (!isSelected && !isDisabled) {
                   e.currentTarget.style.borderColor = '#E5E7EB'
                   e.currentTarget.style.backgroundColor = 'white'
                 }
@@ -157,13 +168,7 @@ export default function CountryPicker({ value = [], onChange, label }) {
                   }}
                 >
                   <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
-                    <path
-                      d="M2 6L5 9L10 3"
-                      stroke="white"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
+                    <path d="M2 6L5 9L10 3" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </div>
               )}
@@ -172,19 +177,28 @@ export default function CountryPicker({ value = [], onChange, label }) {
         })}
       </div>
 
-      {/* Selection count */}
-      {!isNoPreference && value.length > 0 && (
-        <p
-          style={{
-            fontFamily: 'Inter, sans-serif',
-            fontSize: 12,
-            color: '#5452E4',
-            marginTop: 8,
-            fontWeight: 500,
-          }}
-        >
-          {value.length} countr{value.length === 1 ? 'y' : 'ies'} selected
-        </p>
+      {/* Status bar */}
+      {!isNoPreference && (
+        <div style={{ marginTop: 10 }}>
+          {selected.length === 0 ? null : atLimit ? (
+            <p style={{
+              fontFamily: 'Inter, sans-serif', fontSize: 12,
+              color: '#D97706', fontWeight: 600, margin: 0,
+              display: 'flex', alignItems: 'center', gap: 5,
+            }}>
+              <span>⚠</span> Max 3 countries selected — deselect one to change
+            </p>
+          ) : (
+            <p style={{
+              fontFamily: 'Inter, sans-serif', fontSize: 12,
+              color: '#5452E4', fontWeight: 500, margin: 0,
+            }}>
+              {selected.length} {selected.length === 1 ? 'country' : 'countries'} selected
+              &nbsp;·&nbsp; AI will recommend {aiSlots} more
+              {selected.length === 3 ? ' + 1 bonus pick in your plan' : ''}
+            </p>
+          )}
+        </div>
       )}
     </div>
   )

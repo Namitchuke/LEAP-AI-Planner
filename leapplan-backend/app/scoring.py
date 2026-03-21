@@ -349,12 +349,24 @@ def phase2_score(profile: StudentProfile, eligible_countries: List[str]) -> Dict
     return scores
 
 
-def get_top3(profile: StudentProfile) -> Tuple[List[str], Dict[str, float], Dict[str, str]]:
-    """Run full scoring and return top 3 countries, scores, and eliminated-country reasons."""
+def get_top3(profile: StudentProfile) -> Tuple[List[str], Dict[str, float], Dict[str, str], Dict]:
+    """
+    Run full scoring and return top countries with preference context.
+
+    Returns:
+        top3              — final list of up to 3 countries for the plan
+        scores            — scoring dict for all evaluated countries
+        eliminated_reasons— {country: reason} for ALL countries that failed phase 1
+        pref_context      — dict with keys:
+            forced          list of student-preferred countries that made it in
+            ai_picks        list of AI-recommended countries that filled remaining slots
+            ineligible_pref {country: reason} for preferred countries that couldn't be included
+            ai_bonus        optional single AI recommendation when student picked all 3
+    """
     backlogs = parse_backlogs(profile.backlogs or "None")
     eligible = phase1_eliminate(profile)
 
-    # Build a plain-language reason for each country that failed phase 1
+    # ── Build elimination reasons for ALL ineligible countries ──────────────────
     eliminated_reasons: Dict[str, str] = {}
     for country, data in COUNTRY_DB.items():
         if country not in eligible:
@@ -363,20 +375,64 @@ def get_top3(profile: StudentProfile) -> Tuple[List[str], Dict[str, float], Dict
                 eliminated_reasons[country] = (
                     f"{backlogs} backlogs — {country} accepts max {s['backlogs_allowed']}"
                 )
-            # Budget / CGPA / gap-year eliminations can be added here later
 
-    # If fewer than 3 pass, add back countries that are at least backlog-safe
-    # (budget/CGPA soft-failures are acceptable as fallback, backlog failures are NOT)
+    # ── Expand eligible pool if needed (no last-resort backlog violations) ──────
     if len(eligible) < 3:
         eliminated = [c for c in ALL_COUNTRIES if c not in eligible]
         backlog_safe = [c for c in eliminated
                         if backlogs <= COUNTRY_DB[c]["scoring"]["backlogs_allowed"]]
         eligible = eligible + backlog_safe[:3 - len(eligible)]
-        # No last-resort: never add a country the student is backlog-ineligible for
 
+    # ── Handle country preferences ───────────────────────────────────────────────
+    raw_pref = profile.country_pref or []
+    preferred_valid = [
+        c for c in raw_pref
+        if c in ALL_COUNTRIES and c != "No Preference"
+    ][:3]  # cap at 3
+
+    # Split preferred into eligible (can force-in) and ineligible (explain why)
+    forced = [c for c in preferred_valid if c in eligible]
+    ineligible_pref: Dict[str, str] = {}
+    for c in preferred_valid:
+        if c not in eligible:
+            reason = eliminated_reasons.get(c, f"{c} does not meet eligibility requirements for your profile")
+            ineligible_pref[c] = reason
+
+    # ── Score all eligible countries ─────────────────────────────────────────────
     scores = phase2_score(profile, eligible)
 
-    # Sort by score descending
-    ranked = sorted(scores.items(), key=lambda x: x[1], reverse=True)
-    top3 = [c for c, _ in ranked[:3]]
-    return top3, scores, eliminated_reasons
+    # ── Determine AI picks to fill remaining slots ───────────────────────────────
+    ai_bonus = None
+    n_preferred = len(preferred_valid)
+
+    if n_preferred == 0:
+        # Pure AI mode — pick top 3
+        ranked = sorted(scores.items(), key=lambda x: x[1], reverse=True)
+        top3 = [c for c, _ in ranked[:3]]
+        ai_picks = top3[:]
+
+    elif n_preferred >= 3 and len(forced) >= 3:
+        # All 3 are eligible — show them; find 1 AI bonus outside these 3
+        top3 = forced[:3]
+        ai_candidates = [c for c in eligible if c not in top3]
+        if ai_candidates:
+            ai_bonus = max(ai_candidates, key=lambda c: scores.get(c, 0))
+        ai_picks = []
+
+    else:
+        # Mixed: force eligible preferred first, fill rest with AI picks
+        remaining = [c for c in eligible if c not in forced]
+        ai_ranked = sorted(remaining, key=lambda c: scores.get(c, 0), reverse=True)
+        n_ai_slots = 3 - len(forced)
+        ai_picks = ai_ranked[:n_ai_slots]
+        top3 = forced + ai_picks
+
+    pref_context = {
+        "forced": forced,
+        "ai_picks": [c for c in top3 if c not in forced],
+        "ineligible_pref": ineligible_pref,
+        "ai_bonus": ai_bonus,
+        "n_preferred": n_preferred,
+    }
+
+    return top3, scores, eliminated_reasons, pref_context

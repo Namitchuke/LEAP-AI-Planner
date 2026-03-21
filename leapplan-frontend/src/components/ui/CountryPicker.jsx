@@ -22,28 +22,27 @@ function getAiSlots(n) {
 }
 
 export default function CountryPicker({ value = [], onChange, label }) {
-  const isNoPreference = value.length === 0 || value.includes('No Preference')
-  const selected = isNoPreference ? [] : value.filter(v => v !== 'No Preference')
+  // Grid is only locked when the counselor EXPLICITLY chose "No Preference"
+  // An empty array means nothing selected yet — grid stays open
+  const isNoPreference = Array.isArray(value) && value.includes('No Preference')
+  const selected = Array.isArray(value) ? value.filter(v => v !== 'No Preference') : []
   const atLimit = selected.length >= MAX_SELECTIONS
 
   const handleNoPreference = () => {
-    if (!isNoPreference) {
+    if (isNoPreference) {
+      // Toggle off: clear back to empty (grid re-opens)
       onChange({ target: { name: 'country_pref', value: [] } })
+    } else {
+      // Toggle on: explicitly mark no preference (clears any country picks)
+      onChange({ target: { name: 'country_pref', value: ['No Preference'] } })
     }
   }
 
   const handleCountryToggle = (countryName) => {
-    if (isNoPreference) {
-      onChange({ target: { name: 'country_pref', value: [countryName] } })
-      return
-    }
-
     const current = selected
     if (current.includes(countryName)) {
-      // Deselect
       onChange({ target: { name: 'country_pref', value: current.filter(v => v !== countryName) } })
     } else {
-      // Select — only if under the limit
       if (current.length < MAX_SELECTIONS) {
         onChange({ target: { name: 'country_pref', value: [...current, countryName] } })
       }
@@ -106,7 +105,7 @@ export default function CountryPicker({ value = [], onChange, label }) {
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
           gap: 10,
-          opacity: isNoPreference ? 0.5 : 1,
+          opacity: isNoPreference ? 0.4 : 1,
           pointerEvents: isNoPreference ? 'none' : 'auto',
           transition: 'opacity 0.2s ease',
         }}

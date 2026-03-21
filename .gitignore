@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.env
+
+# Database & logs
+*.db
+*.log
+backend_log.txt
+backend_err.log
+
+# Node
+node_modules/
+package-lock.json
+
+# Build output
+dist/
+build/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Media / binaries
+*.zip
+*.jpeg
+*.jpg
+*.png
+*.mp4
+
+# Claude internal
+.claude/
+
+# Context files
+context file of business
+lepa image.png
